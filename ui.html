@@ -1,0 +1,647 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    :root {
+      --bg: #2A3958;
+      --surface: #344564;
+      --surface2: #405273;
+      --border: #526683;
+      --text: #F8FBFA;
+      --subtext: #C7D0DA;
+      --accent: #F19301;
+      --accent2: #F8FBFA;
+      --red: #671318;
+      --green: #70d48b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 12px;
+    }
+    #app { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+    .content { flex: 1; overflow-y: auto; padding: 16px; }
+    .field { margin-bottom: 14px; }
+    label {
+      display: block;
+      margin-bottom: 6px;
+      color: var(--accent2);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .4px;
+    }
+    input, select {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      outline: none;
+      background: var(--surface);
+      color: var(--text);
+      font: inherit;
+    }
+    select { cursor: pointer; }
+    option { background: var(--surface); color: var(--text); }
+    button {
+      border: 0;
+      border-radius: 6px;
+      padding: 8px 10px;
+      color: var(--text);
+      background: var(--surface2);
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button.primary { background: var(--accent); color: #121124; }
+    button.secondary { border: 1px solid var(--border); background: var(--surface); }
+    button.danger { background: rgba(240, 93, 94, .16); color: var(--red); border: 1px solid rgba(240, 93, 94, .45); }
+    button.small { padding: 5px 8px; font-size: 11px; }
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-bottom: 14px;
+      padding: 4px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+    }
+    .tab { background: transparent; border: 0; }
+    .tab.active { background: var(--accent); color: #121124; }
+    .buttons {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .paste-zone {
+      border: 1px dashed var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      padding: 14px;
+      min-height: 74px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .paste-zone.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+    .hint { color: var(--subtext); font-size: 11px; line-height: 1.35; }
+    .day-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+    .day-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .day-title { color: var(--accent2); font-weight: 800; font-size: 13px; }
+    .entry-row {
+      display: grid;
+      grid-template-columns: minmax(160px, 1fr) auto;
+      gap: 6px;
+      align-items: center;
+      margin-top: 6px;
+    }
+    .group-row {
+      display: grid;
+      grid-template-columns: 48px minmax(90px, 1fr) minmax(110px, 1fr);
+      gap: 6px 8px;
+      align-items: center;
+      margin-top: 6px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(82, 102, 131, .45);
+    }
+    .group-row:last-child {
+      padding-bottom: 0;
+      border-bottom: 0;
+    }
+    .group-actions {
+      grid-column: 2 / -1;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .icon-preview {
+      width: 44px;
+      height: 44px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background: var(--bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      color: var(--subtext);
+      font-weight: 800;
+      font-size: 11px;
+    }
+    .icon-preview img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .empty {
+      color: var(--subtext);
+      font-size: 11px;
+      padding: 6px 0;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <input id="filePhoto" class="hidden" type="file" accept="image/*">
+
+  <script>
+    var DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    var DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+    var state = { imageSrc: '', imageSize: { width: 16, height: 9 }, scale: 1, groups: [], schedule: {} };
+    var activePaste = null;
+    var activeView = 'schedule';
+    var nodeIconRequests = {};
+
+    function uid() {
+      return Date.now().toString(36) + Math.random().toString(36).slice(2);
+    }
+
+    function esc(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function send(data) {
+      parent.postMessage({ pluginMessage: data }, '*');
+    }
+
+    function ensureDay(day) {
+      if (!state.schedule[day]) state.schedule[day] = [];
+      return state.schedule[day];
+    }
+
+    function findGroup(id) {
+      return state.groups.find(function(g) { return g.id === id; });
+    }
+
+    function nodeIdFromLink(value) {
+      var raw = String(value || '').trim();
+      if (!raw) return '';
+      var match = raw.match(/[?&]node-id=([^&]+)/);
+      if (match) return decodeURIComponent(match[1]).replace(/-/g, ':');
+      return raw.replace(/^node-id=/, '').replace(/-/g, ':');
+    }
+
+    function groupKey(entry) {
+      return [entry.name || '', entry.iconNodeId || '', entry.iconSrc || ''].join('|');
+    }
+
+    function migrateLegacySchedule() {
+      var byKey = {};
+      state.groups.forEach(function(g) {
+        byKey[groupKey(g)] = g;
+      });
+
+      for (var d = 0; d < 7; d++) {
+        ensureDay(String(d)).forEach(function(entry) {
+          if (entry.groupId) return;
+          if (!entry.name && !entry.iconNodeId && !entry.iconSrc) return;
+          var key = groupKey(entry);
+          var group = byKey[key];
+          if (!group) {
+            group = {
+              id: uid(),
+              name: entry.name || '',
+              iconNodeId: entry.iconNodeId || '',
+              iconSrc: entry.iconSrc || ''
+            };
+            state.groups.push(group);
+            byKey[key] = group;
+          }
+          entry.groupId = group.id;
+        });
+      }
+      syncScheduleFromGroups();
+    }
+
+    function readFile(file, cb) {
+      var reader = new FileReader();
+      reader.onload = function() { cb(String(reader.result || '')); };
+      reader.readAsDataURL(file);
+    }
+
+    function setPhotoSrc(dataUrl, cb) {
+      var img = new Image();
+      img.onload = function() {
+        state.imageSrc = dataUrl;
+        state.imageSize = { width: img.naturalWidth || 16, height: img.naturalHeight || 9 };
+        if (cb) cb();
+      };
+      img.onerror = function() {
+        state.imageSrc = dataUrl;
+        state.imageSize = { width: 16, height: 9 };
+        if (cb) cb();
+      };
+      img.src = dataUrl;
+    }
+
+    function firstImageFromPaste(ev, cb) {
+      var items = ev.clipboardData && ev.clipboardData.items;
+      if (!items) return false;
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].type.indexOf('image/') === 0) {
+          readFile(items[i].getAsFile(), cb);
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function syncScheduleFromGroups() {
+      for (var d = 0; d < 7; d++) {
+        ensureDay(String(d)).forEach(function(entry) {
+          var group = findGroup(entry.groupId);
+          if (!group) return;
+          entry.name = group.name;
+          entry.iconNodeId = group.iconNodeId;
+          entry.iconSrc = group.iconSrc;
+        });
+      }
+    }
+
+    function collectFromDom() {
+      document.querySelectorAll('.group-row').forEach(function(row) {
+        var id = row.getAttribute('data-id');
+        var group = findGroup(id);
+        if (!group) return;
+        var name = row.querySelector('.group-name');
+        var nodeInput = row.querySelector('.group-node');
+        group.name = name ? name.value.trim() : group.name;
+        group.iconNodeId = nodeInput ? nodeIdFromLink(nodeInput.value) : group.iconNodeId;
+      });
+      document.querySelectorAll('.entry-row').forEach(function(row) {
+        var day = row.getAttribute('data-day');
+        var id = row.getAttribute('data-id');
+        var entry = ensureDay(day).find(function(e) { return e.id === id; });
+        if (!entry) return;
+        var groupSelect = row.querySelector('.entry-group');
+        var group = findGroup(groupSelect ? groupSelect.value : entry.groupId);
+        entry.groupId = group ? group.id : '';
+        entry.name = group ? group.name : '';
+        entry.iconNodeId = group ? group.iconNodeId : '';
+        entry.iconSrc = group ? group.iconSrc : '';
+      });
+    }
+
+    function requestGroupIconPreview(id, nodeId) {
+      if (!nodeId) return;
+      var requestId = uid();
+      nodeIconRequests[requestId] = id;
+      send({ type: 'get-node-icon', requestId: requestId, nodeId: nodeId });
+    }
+
+    function setGroupNode(id, nodeId, iconSrc) {
+      var group = findGroup(id);
+      if (!group) return;
+      group.iconNodeId = nodeId;
+      if (!iconSrc) {
+        group.iconSrc = '';
+        syncScheduleFromGroups();
+        render(true);
+        requestGroupIconPreview(id, nodeId);
+        return;
+      }
+      group.iconSrc = iconSrc;
+      syncScheduleFromGroups();
+      render(true);
+    }
+
+    function clearGroupIcon(id) {
+      var group = findGroup(id);
+      if (!group) return;
+      group.iconNodeId = '';
+      group.iconSrc = '';
+      syncScheduleFromGroups();
+      render(true);
+    }
+
+    function renderDay(day) {
+      var entries = ensureDay(String(day));
+      var rows = entries.length
+        ? entries.map(function(e) {
+            var options = state.groups.map(function(g) {
+              return '<option value="' + esc(g.id) + '"' + (g.id === e.groupId ? ' selected' : '') + '>' + esc(g.name || 'Unnamed group') + '</option>';
+            }).join('');
+            return [
+              '<div class="entry-row" data-day="' + day + '" data-id="' + esc(e.id) + '">',
+                '<select class="entry-group">' + options + '</select>',
+                '<button class="small danger del-entry" data-day="' + day + '" data-id="' + esc(e.id) + '">x</button>',
+              '</div>'
+            ].join('');
+          }).join('')
+        : '<div class="empty">No groups assigned.</div>';
+      return [
+        '<div class="day-card">',
+          '<div class="day-head">',
+            '<div class="day-title">' + DAY_NAMES[day] + '</div>',
+            '<button class="small secondary add-entry" data-day="' + day + '">+ Add group</button>',
+          '</div>',
+          rows,
+        '</div>'
+      ].join('');
+    }
+
+    function renderGroupList() {
+      var rows = state.groups.length
+        ? state.groups.map(function(g) {
+            return [
+              '<div class="group-row" data-id="' + esc(g.id) + '">',
+                '<div class="icon-preview">' + (g.iconSrc ? '<img src="' + esc(g.iconSrc) + '">' : '?') + '</div>',
+                '<input class="group-name" value="' + esc(g.name || '') + '" placeholder="Group name">',
+                '<input class="group-node" value="' + esc(g.iconNodeId || '') + '" placeholder="Figma link / node id">',
+                '<div class="group-actions">',
+                  '<button class="small secondary apply-group-node" data-id="' + esc(g.id) + '">Apply</button>',
+                  '<button class="small secondary pick-group-node" data-id="' + esc(g.id) + '">Use selected</button>',
+                  '<button class="small secondary clear-group-icon" data-id="' + esc(g.id) + '">Clear</button>',
+                  '<button class="small danger del-group" data-id="' + esc(g.id) + '">x</button>',
+                '</div>',
+              '</div>'
+            ].join('');
+          }).join('')
+        : '<div class="empty">No groups yet.</div>';
+
+      return [
+        '<div class="field">',
+          '<div class="day-card">',
+            '<div class="day-head">',
+              '<div class="day-title">Groups</div>',
+              '<div style="display:flex;gap:6px;flex-shrink:0">',
+                '<button class="small danger clear-groups">Clear all</button>',
+                '<button class="small secondary add-group">+ Add group</button>',
+              '</div>',
+            '</div>',
+            rows,
+          '</div>',
+        '</div>'
+      ].join('');
+    }
+
+    function renderScheduleSettings() {
+      return [
+        '<div class="field">',
+          '<label>Scale</label>',
+          '<input id="scaleInput" type="number" min="0.1" max="200" step="0.1" value="' + esc(state.scale || 1) + '" style="font-size:16px;text-align:center">',
+          '<div id="scalePreview" class="hint" style="text-align:center;margin-top:5px">Main text: 16 x ' + (state.scale || 1) + ' = ' + Math.round(16 * (state.scale || 1)) + 'px</div>',
+        '</div>',
+        '<div class="field">',
+          '<label>Area photo</label>',
+          state.imageSrc
+            ? '<div style="height:110px;border:1px solid var(--border);border-radius:6px;background:var(--surface);margin-bottom:8px;overflow:hidden;display:flex;align-items:center;justify-content:center">' +
+                '<img src="' + esc(state.imageSrc) + '" style="max-width:100%;max-height:100%;object-fit:contain;display:block">' +
+              '</div>'
+            : '',
+          '<div id="photoZone" class="paste-zone ' + (activePaste && activePaste.type === 'photo' ? 'active' : '') + '">',
+            '<div>',
+              '<div style="font-weight:800;color:var(--text);margin-bottom:4px">' + (state.imageSrc ? 'Photo saved' : 'No photo yet') + '</div>',
+                '<div class="hint">Click Paste photo and press Ctrl+V, or upload an image file.</div>',
+              '</div>',
+              '<div style="display:flex;gap:6px;flex-shrink:0">',
+                '<button class="secondary" id="pastePhotoBtn">Paste photo</button>',
+                '<button class="secondary" id="uploadPhotoBtn">Upload</button>',
+              '</div>',
+            '</div>',
+        '</div>',
+        '<div class="field">',
+          '<label>Schedule</label>',
+          DAY_ORDER.map(function(day) { return renderDay(day); }).join(''),
+        '</div>'
+      ].join('');
+    }
+
+    function render(keepScroll) {
+      var previousContent = document.querySelector('.content');
+      var previousScrollTop = previousContent && keepScroll ? previousContent.scrollTop : 0;
+
+      document.getElementById('app').innerHTML = [
+        '<div class="content">',
+          '<div class="tabs">',
+            '<button class="tab ' + (activeView === 'schedule' ? 'active' : '') + '" data-view="schedule">Schedule</button>',
+            '<button class="tab ' + (activeView === 'groups' ? 'active' : '') + '" data-view="groups">Groups</button>',
+          '</div>',
+          activeView === 'groups' ? renderGroupList() : renderScheduleSettings(),
+        '</div>',
+        '<div class="buttons">',
+          '<button class="secondary" id="cancelBtn">Cancel</button>',
+          '<button class="primary" id="saveBtn">Save</button>',
+        '</div>'
+      ].join('');
+
+      if (keepScroll) {
+        document.querySelector('.content').scrollTop = previousScrollTop;
+      }
+
+      document.querySelectorAll('.tab').forEach(function(btn) {
+        btn.onclick = function() {
+          collectFromDom();
+          activeView = btn.getAttribute('data-view') || 'schedule';
+          render();
+        };
+      });
+
+      var scaleInput = document.getElementById('scaleInput');
+      if (scaleInput) {
+        scaleInput.oninput = function(ev) {
+          var v = parseFloat(ev.target.value) || 1;
+          document.getElementById('scalePreview').textContent = 'Main text: 16 x ' + v + ' = ' + Math.round(16 * v) + 'px';
+        };
+      }
+      var pastePhotoBtn = document.getElementById('pastePhotoBtn');
+      if (pastePhotoBtn) {
+        pastePhotoBtn.onclick = function() {
+          activePaste = { type: 'photo' };
+          render(true);
+        };
+      }
+      var uploadPhotoBtn = document.getElementById('uploadPhotoBtn');
+      if (uploadPhotoBtn) {
+        uploadPhotoBtn.onclick = function() {
+          document.getElementById('filePhoto').click();
+        };
+      }
+      document.querySelectorAll('.add-entry').forEach(function(btn) {
+        btn.onclick = function() {
+          collectFromDom();
+          var firstGroup = state.groups[0];
+          ensureDay(btn.getAttribute('data-day')).push({
+            id: uid(),
+            groupId: firstGroup ? firstGroup.id : '',
+            name: firstGroup ? firstGroup.name : '',
+            iconNodeId: firstGroup ? firstGroup.iconNodeId : '',
+            iconSrc: firstGroup ? firstGroup.iconSrc : ''
+          });
+          render(true);
+        };
+      });
+      document.querySelectorAll('.del-entry').forEach(function(btn) {
+        btn.onclick = function() {
+          collectFromDom();
+          var day = btn.getAttribute('data-day');
+          var id = btn.getAttribute('data-id');
+          state.schedule[day] = ensureDay(day).filter(function(e) { return e.id !== id; });
+          render(true);
+        };
+      });
+      document.querySelectorAll('.entry-group').forEach(function(select) {
+        select.onchange = function() {
+          collectFromDom();
+          render(true);
+        };
+      });
+
+      document.querySelectorAll('.add-group').forEach(function(btn) {
+        btn.onclick = function() {
+          collectFromDom();
+          state.groups.push({ id: uid(), name: '', iconNodeId: '', iconSrc: '' });
+          render(true);
+        };
+      });
+      document.querySelectorAll('.del-group').forEach(function(btn) {
+        btn.onclick = function() {
+          collectFromDom();
+          var id = btn.getAttribute('data-id');
+          state.groups = state.groups.filter(function(g) { return g.id !== id; });
+          for (var d = 0; d < 7; d++) {
+            state.schedule[String(d)] = ensureDay(String(d)).filter(function(e) { return e.groupId !== id; });
+          }
+          render(true);
+        };
+      });
+      document.querySelectorAll('.clear-groups').forEach(function(btn) {
+        btn.onclick = function() {
+          collectFromDom();
+          state.groups = [];
+          for (var d = 0; d < 7; d++) {
+            state.schedule[String(d)] = [];
+          }
+          render(true);
+        };
+      });
+      document.querySelectorAll('.apply-group-node').forEach(function(btn) {
+        btn.onclick = function() {
+          collectFromDom();
+          var group = findGroup(btn.getAttribute('data-id'));
+          if (!group) return;
+          group.iconSrc = '';
+          syncScheduleFromGroups();
+          render(true);
+          requestGroupIconPreview(group.id, group.iconNodeId);
+        };
+      });
+      document.querySelectorAll('.group-node').forEach(function(input) {
+        input.onchange = function() {
+          collectFromDom();
+          var row = input.closest('.group-row');
+          var group = row ? findGroup(row.getAttribute('data-id')) : null;
+          if (!group) return;
+          group.iconSrc = '';
+          syncScheduleFromGroups();
+          render(true);
+          requestGroupIconPreview(group.id, group.iconNodeId);
+        };
+      });
+      document.querySelectorAll('.pick-group-node').forEach(function(btn) {
+        btn.onclick = function() {
+          collectFromDom();
+          activePaste = { type: 'group-node', id: btn.getAttribute('data-id') };
+          render(true);
+          send({ type: 'get-selection' });
+        };
+      });
+      document.querySelectorAll('.clear-group-icon').forEach(function(btn) {
+        btn.onclick = function() {
+          collectFromDom();
+          clearGroupIcon(btn.getAttribute('data-id'));
+        };
+      });
+
+      document.getElementById('cancelBtn').onclick = function() { send({ type: 'close' }); };
+      document.getElementById('saveBtn').onclick = function() {
+        collectFromDom();
+        syncScheduleFromGroups();
+        var scaleEl = document.getElementById('scaleInput');
+        var scale = parseFloat(scaleEl ? scaleEl.value : state.scale);
+        if (!scale || scale <= 0) scale = 1;
+        state.scale = scale;
+        send({ type: 'save-settings', imageSrc: state.imageSrc, imageSize: state.imageSize, scale: scale, groups: state.groups, schedule: state.schedule });
+      };
+    }
+
+    document.getElementById('filePhoto').onchange = function(ev) {
+      var file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      readFile(file, function(dataUrl) {
+        setPhotoSrc(dataUrl, render);
+      });
+    };
+
+    window.addEventListener('paste', function(ev) {
+      if (!activePaste) return;
+      var handled = firstImageFromPaste(ev, function(dataUrl) {
+        if (activePaste.type === 'photo') {
+          activePaste = null;
+          setPhotoSrc(dataUrl, render);
+        }
+      });
+      if (handled) ev.preventDefault();
+    });
+
+    window.onmessage = function(event) {
+      var msg = event.data && event.data.pluginMessage;
+      if (!msg) return;
+      if (msg.type === 'selection-id') {
+        if (activePaste && activePaste.type === 'group-node' && msg.nodeId) {
+          setGroupNode(activePaste.id, msg.nodeId, msg.iconSrc);
+        }
+        activePaste = null;
+        render(true);
+        return;
+      }
+      if (msg.type === 'node-icon') {
+        var groupId = nodeIconRequests[msg.requestId];
+        delete nodeIconRequests[msg.requestId];
+        var group = findGroup(groupId);
+        if (group && group.iconNodeId === msg.nodeId && msg.iconSrc) {
+          group.iconSrc = msg.iconSrc;
+          syncScheduleFromGroups();
+          render(true);
+        }
+        return;
+      }
+      if (msg.mode !== 'settings') return;
+      state.imageSrc = msg.imageSrc || '';
+      state.imageSize = msg.imageSize || { width: 16, height: 9 };
+      state.scale = msg.scale || 1;
+      state.groups = msg.groups || [];
+      state.schedule = msg.schedule || {};
+      for (var d = 0; d < 7; d++) ensureDay(String(d));
+      migrateLegacySchedule();
+      render();
+    };
+  </script>
+</body>
+</html>
